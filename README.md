@@ -2,6 +2,8 @@
 
 A single-file, dependency-free PHP webshell scanner for auditing a website document root. Upload `webshell-scanner.php` into the doc root and open it in a browser.
 
+![PHP Webshell Scanner screenshot](docs/screenshot.png)
+
 > **Security warning**: the scanner intentionally has **no authentication** (as requested for drop-in incident response). Anyone who can reach the URL can view suspected files and quarantine them. Delete the script or restrict it at the web-server level immediately after the investigation.
 
 ## Features
@@ -23,7 +25,7 @@ A single-file, dependency-free PHP webshell scanner for auditing a website docum
 
 ## Usage
 
-1. Copy `webshell-scanner.php` into the website document root (or set `root` in `$WS_CONFIG`).
+1. Copy `webshell-scanner.php` into the website document root (by default the scan root is taken from `$_SERVER['DOCUMENT_ROOT']`, falling back to `__DIR__`; you can override `root` in `$WS_CONFIG`).
 2. Open `https://your-site.example/webshell-scanner.php`.
 3. Review the suspected files list (sorted by score). Use **View** to inspect a file before acting.
 4. Use **Quarantine** on confirmed malicious files. Inspect the content first; false positives are possible, especially custom code in writable folders.
@@ -38,8 +40,8 @@ Edit `$WS_CONFIG` at the top of `webshell-scanner.php`:
 
 ```php
 $WS_CONFIG = array(
-    'root' => __DIR__,                         // doc root to scan
-    'quarantine_dir' => __DIR__ . '/.quarantine',
+    'root' => $WS_ROOT,                        // DOCUMENT_ROOT (fallback: __DIR__)
+    'quarantine_dir' => rtrim($WS_ROOT, '/') . '/.quarantine',
     'exclude_dirs' => array('.quarantine', '.git', 'node_modules'),
     'max_file_size' => 5 * 1024 * 1024,        // bytes read per file
     'min_score' => 5,

@@ -21,9 +21,14 @@ error_reporting(0);
 /* -------------------------------------------------------------------------
  * Configuration
  * ---------------------------------------------------------------------- */
+$WS_DOCUMENT_ROOT = (isset($_SERVER['DOCUMENT_ROOT']) && $_SERVER['DOCUMENT_ROOT'] !== '')
+    ? @realpath($_SERVER['DOCUMENT_ROOT'])
+    : false;
+$WS_ROOT = $WS_DOCUMENT_ROOT !== false ? $WS_DOCUMENT_ROOT : __DIR__;
+
 $WS_CONFIG = array(
-    'root' => __DIR__,
-    'quarantine_dir' => __DIR__ . '/.quarantine',
+    'root' => $WS_ROOT,
+    'quarantine_dir' => rtrim($WS_ROOT, '/') . '/.quarantine',
     'exclude_dirs' => array('.quarantine', '.git', 'node_modules'),
     'max_file_size' => 5 * 1024 * 1024,
     'min_score' => 5,
