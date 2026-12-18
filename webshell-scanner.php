@@ -405,14 +405,26 @@ function ws_scan_file($path, $relative, $frameworks, $config)
     return $res;
 }
 
+function ws_permission_string($path)
+{
+    $perms = @fileperms($path);
+    if ($perms === false) {
+        return '????';
+    }
+
+    return substr(sprintf('%o', $perms), -4);
+}
+
 function ws_scan_tree($root, $config)
 {
     $frameworks = ws_detect_frameworks($root);
     $exclude = array_flip($config['exclude_dirs']);
     $results = array();
+    $unreadable = array();
     $stats = array(
         'files_scanned' => 0,
         'files_flagged' => 0,
+        'unreadable' => 0,
         'bytes_scanned' => 0,
         'dirs_scanned' => 0,
         'frameworks' => $frameworks,
@@ -420,13 +432,20 @@ function ws_scan_tree($root, $config)
     );
     $self = __FILE__;
 
-    $walk = function ($dir) use (&$walk, &$results, &$stats, $root, $exclude, $frameworks, $config, $self) {
+    $walk = function ($dir) use (&$walk, &$results, &$unreadable, &$stats, $root, $exclude, $frameworks, $config, $self) {
         if (@is_link($dir) || !@is_dir($dir)) {
             return;
         }
         $stats['dirs_scanned']++;
         $entries = @scandir($dir);
         if ($entries === false) {
+            $unreadable[] = array(
+                'relative' => ws_rel_path($dir, $root),
+                'type' => 'directory',
+                'perms' => ws_permission_string($dir),
+                'reason' => 'Directory is not readable (permission denied or access restricted)',
+            );
+            $stats['unreadable']++;
             return;
         }
         foreach ($entries as $entry) {
@@ -451,11 +470,24 @@ function ws_scan_tree($root, $config)
                 continue;
             }
             $stats['files_scanned']++;
+            if (!@is_readable($path)) {
+                $unreadable[] = array(
+                    'relative' => ws_rel_path($path, $root),
+                    'type' => 'file',
+                    'perms' => ws_permission_string($path),
+                    'reason' => 'File is not readable (permission denied)',
+                );
+                $stats['unreadable']++;
+                continue;
+            }
             if (!ws_is_scannable_filename($entry)) {
                 continue;
             }
             $relative = ws_rel_path($path, $root);
             $result = ws_scan_file($path, $relative, $frameworks, $config);
+            if (!$result['scannable']) {
+                continue;
+            }
             $stats['bytes_scanned'] += isset($result['size']) ? (int) $result['size'] : 0;
             if ($result['score'] >= $config['min_score']) {
                 $stats['files_flagged']++;
@@ -475,9 +507,13 @@ function ws_scan_tree($root, $config)
         return $b['score'] - $a['score'];
     });
 
+    usort($unreadable, function ($a, $b) {
+        return strcmp($a['relative'], $b['relative']);
+    });
+
     $stats['duration'] = round(microtime(true) - $stats['started_at'], 2);
 
-    return array($results, $stats);
+    return array($results, $stats, $unreadable);
 }
 
 function ws_quarantine_prepare($dir)
@@ -714,7 +750,7 @@ unset($_SESSION['ws_flash'], $_SESSION['ws_flash_ok']);
             <?php endif; ?>
         </div>
     <?php else: ?>
-        <?php list($results, $stats) = $scan; ?>
+        <?php list($results, $stats, $unreadable) = $scan; ?>
         <div class="card">
             <div class="toolbar">
                 <div>
@@ -728,6 +764,7 @@ unset($_SESSION['ws_flash'], $_SESSION['ws_flash_ok']);
             <div class="grid">
                 <div class="stat"><div class="k">Files scanned</div><div class="v"><?php echo number_format((int) $stats['files_scanned']); ?></div></div>
                 <div class="stat"><div class="k">Suspected files</div><div class="v"><?php echo number_format((int) $stats['files_flagged']); ?></div></div>
+                <div class="stat"><div class="k">Unreadable</div><div class="v"><?php echo number_format((int) $stats['unreadable']); ?></div></div>
                 <div class="stat"><div class="k">Directories</div><div class="v"><?php echo number_format((int) $stats['dirs_scanned']); ?></div></div>
                 <div class="stat"><div class="k">Duration</div><div class="v"><?php echo ws_h($stats['duration']); ?>s</div></div>
                 <div class="stat"><div class="k">Frameworks detected</div><div class="v" style="font-size:14px"><?php echo $stats['frameworks'] ? ws_h(implode(', ', $stats['frameworks'])) : 'None'; ?></div></div>
@@ -768,6 +805,42 @@ unset($_SESSION['ws_flash'], $_SESSION['ws_flash_ok']);
                                         </form>
                                     <?php endif; ?>
                                 </div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <div class="card">
+            <h2>Unreadable files &amp; folders <span class="muted">(non-readable permissions)</span></h2>
+            <?php if (empty($unreadable)): ?>
+                <div class="empty">No unreadable files or folders found.</div>
+            <?php else: ?>
+                <div style="overflow:auto">
+                <table>
+                    <thead><tr><th>Path</th><th>Type</th><th>Permissions</th><th>Reason</th><th>Actions</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($unreadable as $item): ?>
+                        <tr>
+                            <td class="path"><?php echo ws_h($item['relative']); ?></td>
+                            <td><?php echo ws_h($item['type']); ?></td>
+                            <td><span class="score low"><?php echo ws_h($item['perms']); ?></span></td>
+                            <td class="muted"><?php echo ws_h($item['reason']); ?></td>
+                            <td>
+                                <?php if ($item['type'] === 'file' && !empty($WS_CONFIG['allow_quarantine'])): ?>
+                                    <form method="post" style="display:inline" onsubmit="return confirm('Move this unreadable file to .quarantine?');">
+                                        <input type="hidden" name="action" value="quarantine">
+                                        <input type="hidden" name="token" value="<?php echo ws_h($WS_TOKEN); ?>">
+                                        <input type="hidden" name="file" value="<?php echo ws_h($item['relative']); ?>">
+                                        <input type="hidden" name="reasons" value="<?php echo ws_h(json_encode(array($item['reason']))); ?>">
+                                        <button class="btn danger" type="submit">Quarantine</button>
+                                    </form>
+                                <?php else: ?>
+                                    <span class="muted">—</span>
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

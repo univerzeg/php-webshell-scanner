@@ -20,6 +20,7 @@ A single-file, dependency-free PHP webshell scanner for auditing a website docum
   - `.htaccess` / `.user.ini` directives such as `AddType application/x-httpd-php` and `auto_prepend_file`.
 - Results table with score, severity, matched reasons, line numbers and snippets.
 - **View** suspected file source in-browser.
+- **Unreadable paths**: lists files and folders the scanner cannot read (permission denied / access restricted) with permission bits, and allows quarantining unreadable files.
 - **Quarantine**: moves file into `.quarantine/` inside the doc root, preserves original relative path with a `.quarantine` suffix (non-executable), writes metadata JSON + `.quarantine/manifest.log`, and adds an Apache deny `.htaccess` when possible.
 - CSRF token for the browser action forms.
 
